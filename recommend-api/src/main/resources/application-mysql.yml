@@ -1,0 +1,11 @@
+# docker compose up -d 후: ./gradlew :recommend-api:bootRun --args='--spring.profiles.active=mysql'
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/recsys?serverTimezone=Asia/Seoul&connectTimeout=1000&socketTimeout=2000
+    username: recsys
+    password: recsys
+recsys:
+  chaos:
+    enabled: false
+  redis:
+    embedded: false   # docker compose 의 redis 사용

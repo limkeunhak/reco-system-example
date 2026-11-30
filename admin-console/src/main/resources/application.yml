@@ -1,0 +1,47 @@
+# ─────────────────────────────────────────────────────────────
+# admin-console: 추천 운영 콘솔 백엔드 (포트 8081)
+# 서빙 DB(H2 파일)를 pipeline / recommend-api 와 공유한다. AUTO_SERVER=TRUE 라 동시에 열 수 있다.
+# ─────────────────────────────────────────────────────────────
+server:
+  port: 8081
+
+spring:
+  application:
+    name: admin-console
+  datasource:
+    url: jdbc:h2:file:./data/serving/recsys;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always
+      # 서빙 스키마(모델 버전 테이블 등) + 운영 콘솔 스키마. 둘 다 CREATE TABLE IF NOT EXISTS
+      schema-locations: classpath:db/serving-schema.sql, classpath:db/admin-schema.sql
+      data-locations: classpath:db/admin-seed.sql
+  jpa:
+    hibernate:
+      ddl-auto: none          # 스키마는 SQL 파일이 관리한다. 운영 DB 에서 Hibernate 가 테이블을 바꾸면 사고 난다
+    open-in-view: false       # 컨트롤러까지 DB 세션을 끌고 가지 않는다 (지연 로딩은 서비스 계층 안에서만)
+    defer-datasource-initialization: false
+    properties:
+      hibernate:
+        jdbc.time_zone: Asia/Seoul
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true   # start_at → startAt
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%logger{0}] %msg%n"

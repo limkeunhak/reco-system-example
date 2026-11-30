@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: recsys
+    folder: Recsys
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

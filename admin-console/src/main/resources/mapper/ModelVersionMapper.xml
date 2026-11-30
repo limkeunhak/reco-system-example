@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.recsys.admin.model.ModelVersionMapper">
+
+    <!-- 버전 목록 + 버전별 후보 행 수 (데이터가 실제로 남아 있는지 = 롤백 가능 여부 판단용) -->
+    <select id="list" resultType="com.example.recsys.admin.model.ModelVersionRow">
+        SELECT mv.version, mv.status, mv.created_at, mv.activated_at, mv.metrics_json, mv.note,
+               (SELECT COUNT(*) FROM rec_user_candidate c WHERE c.model_version = mv.version) AS candidate_rows
+        FROM model_version mv
+        ORDER BY mv.created_at DESC, mv.version DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">SELECT COUNT(*) FROM model_version</select>
+
+    <select id="find" resultType="com.example.recsys.admin.model.ModelVersionRow">
+        SELECT mv.version, mv.status, mv.created_at, mv.activated_at, mv.metrics_json, mv.note,
+               (SELECT COUNT(*) FROM rec_user_candidate c WHERE c.model_version = mv.version) AS candidate_rows
+        FROM model_version mv WHERE mv.version = #{version}
+    </select>
+
+    <select id="pointer" resultType="com.example.recsys.admin.model.ActivePointerRow">
+        SELECT version, previous_version, switched_at FROM active_model_version WHERE id = 1
+    </select>
+
+    <!-- 비관적 잠금: 전환 트랜잭션 동안 다른 전환(pipeline publish 포함)을 기다리게 한다 -->
+    <select id="pointerForUpdate" resultType="com.example.recsys.admin.model.ActivePointerRow">
+        SELECT version, previous_version, switched_at FROM active_model_version WHERE id = 1 FOR UPDATE
+    </select>
+
+    <select id="popularRows" resultType="long">
+        SELECT COUNT(*) FROM rec_popular_item WHERE model_version = #{version}
+    </select>
+
+    <update id="updatePointer">
+        UPDATE active_model_version SET version = #{version}, previous_version = #{previous}, switched_at = CURRENT_TIMESTAMP WHERE id = 1
+    </update>
+
+    <update id="updateStatus">
+        UPDATE model_version
+        SET status = #{status}
+        <if test="status == 'ACTIVE'">, activated_at = CURRENT_TIMESTAMP</if>
+        <if test="note != null">, note = #{note}</if>
+        WHERE version = #{version}
+    </update>
+</mapper>

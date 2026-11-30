@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>샘플 게임 상점</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a href="#/" class="brand">🛒 샘플 게임 상점</a>
+  <nav>
+    <a href="#/shop/shop_main" data-nav="shop_main">상점</a>
+    <a href="#/shop/consumable_shop" data-nav="consumable_shop">소모품 상점</a>
+    <a href="#/ab" data-nav="ab">A/B 결과 · 시뮬레이터</a>
+  </nav>
+  <div class="who" id="who"></div>
+  <label class="debug-toggle"><input type="checkbox" id="debugToggle"> 디버그 패널</label>
+</header>
+<div id="banner" class="banner hidden"></div>
+<main id="app"></main>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

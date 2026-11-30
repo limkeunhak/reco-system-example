@@ -1,0 +1,395 @@
+<title>추천 시스템 동작 흐름</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: 사내 학습용 기술 설명서
+   IDEA 엔지니어링 데이터시트 — 시스템 한 장 도면 + 단계별 도판
+   PICTURE 첫 화면: 운영 / 온라인 / 오프라인 세 차선이 오른쪽 서빙 DB 기둥에서 만나는 도면
+   COLOUR 흰 바탕, 먹색, 코발트 #1240e0 온라인, 청록 #0f766e 운영, 오렌지 #c2410c 오프라인
+   TYPE Space Grotesk 600 + Inter / Noto Sans KR
+   LAYOUT 코발트 제목 띠 → 전체 폭 도면 → 섹션마다 설명(좌) + 도판(우), 폰에선 세로 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mute:light-dark(#4a5068,#a4abc4);--line:light-dark(#d5dbee,#262c45);--zone:light-dark(#eef2ff,#121a36);--zone2:light-dark(#fff3ea,#2a1a10);--zone3:light-dark(#e8f6f3,#0d2421);--blue:light-dark(#1240e0,#7d9bff);--orange:light-dark(#c2410c,#ff9b5c);--teal:light-dark(#0f766e,#4fd1c0);--card:light-dark(#ffffff,#141a2e);--plate:#f7f8fc}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk","Noto Sans KR",sans-serif;letter-spacing:-.02em;line-height:1.15;margin:0}
+.strip{background:#1240e0;color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 28px);padding-bottom:28px}
+.strip .wrap{display:flex;flex-wrap:wrap;gap:12px 40px;align-items:end;justify-content:space-between}
+.strip h1{font-size:clamp(30px,4.4vw,46px);font-weight:600}
+.strip p{margin:0;max-width:600px;color:#dfe6ff}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 18px;color:var(--mute);font-size:14px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px;background:var(--c)}
+.loop{display:grid;gap:10px 34px}
+.zone{border-radius:10px}
+.lbl{font:600 14px "Space Grotesk","Noto Sans KR",sans-serif;padding:12px 14px 0;color:var(--c)}
+.lbl small{font-weight:500;color:var(--mute);margin-left:8px;font-size:13px}
+.node{position:relative;background:var(--card);border:1.5px solid var(--c);border-radius:8px;padding:12px 14px}
+.node h3{font-size:16px;font-weight:600;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.node h3 i{font-style:normal;color:var(--c);font-family:"Space Grotesk";font-size:15px}
+.node h3 em{font-style:normal;font:500 13px "Space Grotesk";color:var(--mute)}
+.node p{margin:4px 0 0;font-size:13.5px;color:var(--mute);line-height:1.45}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips span{font-size:12.5px;border:1px solid var(--line);border-radius:4px;padding:2px 6px;color:var(--ink);background:var(--zone)}
+.on{--c:var(--blue)}.off{--c:var(--orange)}.ops{--c:var(--teal)}
+.node.db{--c:var(--ink);border-width:2px;display:flex;flex-direction:column;justify-content:center}
+.node.db h3{font-size:20px}
+.node.db ul{margin:10px 0 0;padding-left:18px;font-size:13.5px;color:var(--mute)}
+.conn{font-size:14px;color:var(--mute);display:flex;gap:8px;align-items:center;padding:0 12px}
+.conn b{font:700 20px "Space Grotesk";color:var(--c)}
+.note{margin:18px 0 0;font-size:15px;color:var(--mute);max-width:860px}
+@media(min-width:820px){
+.loop{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,.9fr);grid-template-rows:auto auto 40px auto auto 40px auto auto}
+.zone{grid-column:1/4}
+.z1{grid-row:1/3;background:var(--zone3)}.z2{grid-row:4/6;background:var(--zone)}.z3{grid-row:7/9;background:var(--zone2)}
+.lbl{grid-column:1/4}.l1{grid-row:1}.l2{grid-row:4}.l3{grid-row:7}
+.r2{grid-row:2}.r5{grid-row:5}.r8{grid-row:8}
+.c1{grid-column:1;margin-left:12px}.c2{grid-column:2}.c3{grid-column:3;margin-right:12px}
+.node.r2,.node.r5,.node.r8{margin-bottom:12px}
+.node.db{grid-column:4;grid-row:1/9}
+.node.arrow::after{content:"→";position:absolute;right:-28px;top:50%;transform:translateY(-50%);font:700 20px "Space Grotesk";color:var(--c)}
+.node.c3.arrow::after{right:-40px}
+.cr3{grid-row:3}.cr6{grid-row:6}
+.conn{grid-column:1/4}
+}
+@media(max-width:819px){
+.zone{display:none}
+.lbl{padding:6px 0 0}
+.node.arrow::after{content:"↓";position:absolute;left:50%;bottom:-24px;font:700 18px "Space Grotesk";color:var(--c)}
+.loop{gap:28px}
+.lbl{margin-bottom:-16px}
+.conn{padding:0}
+}
+.sec{border-top:1px solid var(--line)}
+.sec .wrap{display:grid;gap:20px 48px}
+@media(min-width:1000px){.sec .wrap{grid-template-columns:minmax(0,5fr) minmax(0,8fr);align-items:start}}
+.sec h2{font-size:clamp(24px,2.6vw,32px);font-weight:600;margin-bottom:12px}
+.sec h2 em{font-style:normal;color:var(--blue);font-family:"Space Grotesk";margin-right:10px}
+.sec p,.sec li{font-size:16px}
+.sec p{margin:0 0 12px}
+.sec ul{padding-left:20px;margin:0 0 12px}
+.sec li{margin-bottom:6px}
+.why{border-left:3px solid var(--blue);padding:8px 14px;background:var(--zone);border-radius:0 6px 6px 0;font-size:15px}
+.plate{background:var(--plate);border:1px solid var(--line);border-radius:10px;padding:18px;overflow-x:auto}
+.plate+.plate,.plate+.scroll,.scroll+.plate{margin-top:16px}
+.plate pre.mermaid{margin:0;min-width:540px;display:flex;justify-content:center;color:#0b0d14;background:transparent;font-size:14px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:14px}
+td:first-child{font-weight:600;white-space:nowrap}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;white-space:normal;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:500;text-align:left}}
+code{font:14px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--zone);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+footer{color:var(--mute);font-size:14px}
+.viz{--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);background:var(--card);color:var(--ink)}
+.plate.viz{overflow:visible}
+.vt{font-size:17px;font-weight:600;margin-bottom:10px}
+.vsub{margin:0 0 6px;font-size:14px;color:var(--mute)}
+.vnote{margin:10px 0 0;font-size:14px;color:var(--mute)}
+.vleg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mute);margin-bottom:12px}
+.vleg span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--c)}
+.vgrid{display:grid;gap:16px 28px}
+@media(min-width:560px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bars{display:grid;gap:2px}
+.bar{display:grid;grid-template-columns:5.5em minmax(0,1fr) max-content;gap:10px;align-items:center;padding:4px 4px;border-radius:4px}
+.bar:hover{background:var(--zone)}
+.bl{font-size:14px;color:var(--mute)}
+.bt{height:16px;position:relative;border-left:1px solid var(--line)}
+.bt i{position:absolute;left:0;top:0;bottom:0;width:var(--w);background:var(--c);border-radius:0 4px 4px 0}
+.bv{font:500 14px Inter,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+</style>
+
+<header class="band strip"><div class="wrap">
+  <h1>추천 시스템 동작 흐름</h1>
+  <p>게임 상점 추천이 계산되고, 운영 정책이 더해져 화면에 뜨고, 유저 행동이 다시 학습 데이터로 돌아오는 과정. recommended-system-sample 2단계 기준.</p>
+</div></header>
+
+<section class="band"><div class="wrap">
+  <div class="legend"><span style="--c:var(--teal)">운영 (사람이 조작)</span><span style="--c:var(--blue)">온라인 서빙 (ms 단위)</span><span style="--c:var(--orange)">오프라인 배치 (분~시간 단위)</span><span style="--c:var(--ink)">셋이 만나는 서빙 DB</span></div>
+  <div class="loop">
+    <div class="zone z1"></div><div class="zone z2"></div><div class="zone z3"></div>
+
+    <div class="lbl l1 ops">운영 <small>게임팀이 운영 목적을 추천에 반영한다</small></div>
+    <div class="node ops arrow r2 c1"><h3><i>A</i>운영자</h3><p>이벤트 기간에 특정 상품 밀기, 판매 종료 상품 빼기, 실험 시작</p></div>
+    <div class="node ops arrow r2 c2"><h3><i>B</i>admin-console <em>:8081</em></h3><p>Kotlin · JPA + MyBatis</p><div class="chips"><span>슬롯</span><span>캠페인 PIN·BOOST·BLOCK</span><span>실험</span><span>모델 버전</span></div></div>
+    <div class="node ops arrow r2 c3"><h3><i>C</i>검증 후 저장</h3><p>규칙 검증, 낙관적 락(@Version), 감사 로그를 같은 트랜잭션으로</p></div>
+    <div class="conn cr3 ops"><b>↓</b>recommend-api가 5초마다 서빙 설정을 읽어 감 (<code>GET /internal/serving-config</code>, ETag)</div>
+
+    <div class="lbl l2 on">온라인 <small>요청 하나가 수십 ms 안에 끝나야 한다</small></div>
+    <div class="node on arrow r5 c1"><h3><i>①</i>sample-shop <em>:8070</em></h3><p>게임 서버(BFF) + 웹 상점. 300ms 안에 응답이 없으면 기본 진열</p></div>
+    <div class="node on arrow r5 c2"><h3><i>②</i>recommend-api <em>:8080</em></h3><p>실험 배정 → 재랭킹 → 캠페인 → 필터 → 다양성 → 보충</p><div class="chips"><span>model-server :8090 재랭킹 100ms</span><span>Redis 최근 행동·노출 빈도</span></div></div>
+    <div class="node on arrow r5 c3"><h3><i>③</i>캐시</h3><p>L1 Caffeine → L2 Redis → DB. 키에 모델 버전이 있어 전환 시 자연히 새로 읽음</p></div>
+    <div class="node db"><h3>서빙 DB</h3><p>MySQL (로컬은 H2)</p><ul><li>rec_user_candidate</li><li>rec_item_similarity</li><li>rec_popular_item</li><li>active_model_version</li><li>rec_slot · campaign · experiment</li><li>audit_log</li></ul></div>
+    <div class="conn cr6 on"><b>↓</b>④ 노출·클릭·구매 이벤트 <code>POST /v1/events/batch</code> (requestId, 실험군, 모델 버전, position, source) → 이벤트 파일</div>
+
+    <div class="lbl l3 off">오프라인 <small>Airflow DAG로 매일 돈다</small></div>
+    <div class="node off arrow r8 c1"><h3><i>⑤</i>이벤트 로그</h3><p>로컬은 <code>data/raw</code> 파일. 실무는 Kafka / S3</p></div>
+    <div class="node off arrow r8 c2"><h3><i>⑥</i>웨어하우스</h3><p>Snowflake (로컬은 DuckDB). raw → stg → feat</p></div>
+    <div class="node off arrow r8 c3"><h3><i>⑦</i>pipeline</h3><p>학습 → 평가 → 품질 게이트 통과 시 publish. 모델 파일은 model-server가 핫 리로드</p></div>
+  </div>
+  <p class="note">핵심은 <b>무거운 계산은 오프라인에서 미리 해 두고, 온라인은 꺼내서 다듬기만 한다</b>는 것. 실시간으로 꼭 필요한 계산(최근 행동 반영)만 model-server가 100ms 안에서 한다. 모델이 모르는 게임팀의 운영 목적은 운영 콘솔이 정책으로 덧씌운다.</p>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+  <div><h2><em>01</em>모듈과 실무 대응</h2><p>로컬에서 끝까지 돌리기 위해 몇 가지를 대체했다. 구조와 역할은 같고 규모와 도구만 다르다.</p><p class="why">Docker 없이 돌아가도록 MySQL은 H2(MySQL 모드), Snowflake는 DuckDB, Redis는 내장 Redis로 대신한다. Airflow·Grafana·실제 MySQL은 파일과 docker-compose로 들어 있다.</p></div>
+  <div>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>모듈</th><th>기술</th><th>포트</th></tr></thead>
+    <tbody>
+      <tr><td data-l="모듈">pipeline</td><td data-l="기술">Java 21, DuckDB</td><td data-l="포트">배치</td></tr>
+      <tr><td data-l="모듈">recommend-api</td><td data-l="기술">Java 21, Spring Boot 3.5, Resilience4j, Redis</td><td data-l="포트">8080</td></tr>
+      <tr><td data-l="모듈">admin-console</td><td data-l="기술">Kotlin 2.3, JPA + MyBatis</td><td data-l="포트">8081</td></tr>
+      <tr><td data-l="모듈">model-server</td><td data-l="기술">Python 3.13, FastAPI</td><td data-l="포트">8090</td></tr>
+      <tr><td data-l="모듈">sample-shop</td><td data-l="기술">Java 21, Spring Boot (독립 빌드)</td><td data-l="포트">8070</td></tr>
+    </tbody></table></div>
+  <div class="scroll"><table class="stack" style="margin-top:16px">
+    <thead><tr><th>역할</th><th>이 샘플</th><th>실무</th></tr></thead>
+    <tbody>
+      <tr><td data-l="역할">웨어하우스</td><td data-l="샘플">DuckDB 파일</td><td data-l="실무">Snowflake</td></tr>
+      <tr><td data-l="역할">스케줄링</td><td data-l="샘플">수동 실행 + DAG 파일</td><td data-l="실무">Airflow</td></tr>
+      <tr><td data-l="역할">학습</td><td data-l="샘플">Java 직접 구현</td><td data-l="실무">Python, Spark</td></tr>
+      <tr><td data-l="역할">서빙 DB</td><td data-l="샘플">H2 (MySQL 모드)</td><td data-l="실무">MySQL</td></tr>
+      <tr><td data-l="역할">실시간 저장소</td><td data-l="샘플">내장 Redis</td><td data-l="실무">Redis 클러스터</td></tr>
+      <tr><td data-l="역할">모니터링</td><td data-l="샘플">Actuator, Grafana JSON</td><td data-l="실무">Prometheus + Grafana</td></tr>
+    </tbody></table></div>
+  </div>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+  <div><h2><em>02</em>오프라인 파이프라인</h2><p>단계마다 클래스가 하나씩이고 따로 실행할 수 있다. 실패한 단계만 다시 돌리기 위해서다.</p>
+  <p class="why"><b>eval과 serve를 왜 두 번 학습하나?</b> 평가용(<code>_eval</code>)은 분할 시점 이전 데이터로 학습해서 test 기간을 맞혀 본다. 서빙용(<code>_serve</code>)은 전체 데이터로 다시 학습해서 최신 행동까지 담는다.</p>
+  <p class="why"><b>왜 시간으로 나누나?</b> 무작위로 나누면 미래의 구매를 보고 과거를 맞히는 셈이라 점수가 부풀려진다(데이터 누수). 분할 기준은 <b>배치 기준 시각 as-of</b>(Airflow의 <code>data_interval_end</code>)다. 데이터 안의 최대 시각을 쓰면 미래 시각 이벤트 한 건에 분할이 통째로 밀린다.</p>
+  <ul><li>평가 경로는 분할 시점 이전에 출시된 상품만 쓴다. 상품 마스터도 시점이 있다(SCD).</li><li>유저 마스터에 없는 신규 유저의 이벤트도 버리지 않는다(<code>LEFT JOIN</code>). 그래야 cold start 유저가 다음 배치에서 개인화된다.</li><li>API로 들어온 이벤트는 requestId·실험군·모델 버전·position·rec_source까지 웨어하우스에 적재된다.</li></ul></div>
+  <div>
+  <div class="plate"><pre class="mermaid">
+flowchart TB
+    G["generate&lt;br/&gt;GenerateStage"] --> I["ingest&lt;br/&gt;IngestStage"]
+    I --> T["transform&lt;br/&gt;TransformStage"]
+    T --> TR["train&lt;br/&gt;Popularity · ItemCf · BprMf"]
+    TR --> E["evaluate&lt;br/&gt;EvaluateStage · RankingMetrics"]
+    E --> P{"publish&lt;br/&gt;품질 게이트"}
+    P -- 통과 --> OK["서빙 DB 새 버전 + active 전환&lt;br/&gt;모델 파일 승격"]
+    P -- 실패 --> KEEP["FAILED 기록, 이전 버전 유지"]
+  </pre></div>
+  <div class="plate"><pre class="mermaid">
+flowchart LR
+    subgraph raw["raw"]
+        R1[raw.users]
+        R2[raw.items]
+        R3[raw.events]
+    end
+    subgraph stg["stg"]
+        S1[stg.events]
+        S2[stg.items]
+    end
+    subgraph feat["feat"]
+        F0[split_info]
+        F2["user_item_interaction"]
+        F3[item_popularity]
+        F4[test_ground_truth]
+    end
+    subgraph model["model"]
+        M1["user_candidates_eval / _serve"]
+        M2["item_similarity_*"]
+        M3["popular_*"]
+        M4[eval_result]
+    end
+    raw --> stg --> feat --> model
+  </pre></div>
+  </div>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+  <div><h2><em>03</em>추천 요청 한 번의 처리</h2><p>후보 생성 → 재랭킹 → 운영 정책 → 필터 → 다양성 → 보충.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>단계</th><th>코드</th></tr></thead><tbody>
+    <tr><td data-l="단계">후보 생성</td><td data-l="코드">pipeline publish, ServingRepository</td></tr>
+    <tr><td data-l="단계">실시간 재랭킹</td><td data-l="코드">model-server rerank.py, ModelServerClient</td></tr>
+    <tr><td data-l="단계">운영 정책</td><td data-l="코드">admin-console campaign, CampaignRules</td></tr>
+    <tr><td data-l="단계">필터 · 다양성</td><td data-l="코드">CandidatePostProcessor, RealtimeStore</td></tr>
+  </tbody></table></div>
+  <p class="why" style="margin-top:14px"><b>다양성과 보충의 순서</b>: 개인화(카테고리 상한) → 개인화(상한 해제) → 인기 상품. 개인화 후보가 충분하면 다양성을 위해 인기 상품을 섞지 않는다. 섞으면 fallback 지표가 오염되고 A/B 실험군에 다른 알고리즘이 끼어든다.</p>
+  <p class="why"><b>이벤트는 왜 배치로 보내나?</b> 한 건씩 보냈더니 시뮬레이터 속도를 못 따라가 1,983건이 유실됐다. 200건씩 묶어 보내고, 거절된 건만 index와 사유로 돌려받는다.</p>
+  <p class="why"><b>requestId · position · source가 왜 필요한가?</b> 클릭이 어떤 모델·실험군·운영 정책이 몇 번째 자리에 보여준 추천에서 나왔는지 이어야 CTR 비교, 위치 효과 보정, 캠페인 성과 측정이 된다.</p></div>
+  <div class="plate"><pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant S as sample-shop
+    participant A as recommend-api
+    participant C as 캐시 L1 → L2
+    participant D as 서빙 DB
+    participant M as model-server
+    S->>A: GET /v1/recommendations (300ms)
+    A->>A: 운영 설정 스냅샷 · 실험 배정
+    A->>C: 후보 조회
+    opt 캐시 miss
+        C->>D: SELECT (서킷브레이커)
+    end
+    C-->>A: 배치 후보
+    opt 재랭킹 슬롯 · control 아님
+        A->>M: POST /v1/rerank (100ms)
+        M-->>A: 새 순서 (실패 시 배치 순서)
+    end
+    A->>A: BOOST → 필터 → 다양성 → 보충 → PIN
+    A-->>S: items · modelVersion · experiment · rerank · campaigns
+    S->>A: POST /v1/events/batch (200건씩, requestId · position · source)
+  </pre></div>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+  <div><h2><em>04</em>운영 콘솔이 서빙에 닿는 길</h2><p>모델은 게임팀의 운영 목적을 모른다. 이벤트 기간에 특정 상품을 맨 앞에 두거나, 판매 종료된 상품을 빼는 건 운영 정책 계층이 한다.</p>
+  <ul><li><b>JPA</b>: 엔티티 저장·연관관계·<code>@Version</code> 낙관적 락</li><li><b>MyBatis</b>: 동적 검색, 집계 통계, pipeline이 소유한 모델 버전 테이블</li><li><b>ETag + 폴링</b>: 바뀐 게 없으면 304로 가볍게 끝난다. 서버마다 최대 5초 늦게 반영</li></ul></div>
+  <div class="plate"><pre class="mermaid">
+sequenceDiagram
+    participant O as 운영자
+    participant AC as admin-console
+    participant D as 서빙 DB
+    participant A as recommend-api
+    O->>AC: POST /api/campaigns (PIN · BOOST · BLOCK)
+    AC->>AC: 규칙 검증 · 낙관적 락
+    AC->>D: campaign + audit_log (한 트랜잭션)
+    loop 5초마다
+        A->>AC: GET /internal/serving-config (ETag)
+        alt 변경 없음
+            AC-->>A: 304
+        else 변경됨
+            AC-->>A: 슬롯 · 활성 캠페인 · 진행 중 실험
+            A->>A: 스냅샷 교체 (재시작 없음)
+        end
+    end
+  </pre></div>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+  <div><h2><em>05</em>장애가 나도 화면은 비지 않는다</h2><p>방어선이 여러 겹이다. 늦은 개인화보다 빠른 기본 추천을 택한다.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>장애</th><th>동작</th></tr></thead><tbody>
+    <tr><td data-l="장애">model-server</td><td data-l="동작">배치 순서로 응답, rerank.applied=false</td></tr>
+    <tr><td data-l="장애">Redis</td><td data-l="동작">빈도 제한·최근 행동 없이 진행 (fail-open)</td></tr>
+    <tr><td data-l="장애">서빙 DB</td><td data-l="동작">서킷 OPEN, 메모리의 인기 목록</td></tr>
+    <tr><td data-l="장애">admin-console</td><td data-l="동작">마지막으로 받은 설정 유지</td></tr>
+    <tr><td data-l="장애">recommend-api</td><td data-l="동작">게임 서버 기본 진열 (2차 fallback)</td></tr>
+  </tbody></table></div>
+  <p class="why" style="margin-top:14px"><b>배포 직후 첫 요청이 느린 문제</b>: JIT 컴파일과 DB·Redis·model-server 첫 연결 때문에 첫 요청이 700ms를 넘어 게임 서버 타임아웃(300ms)에 걸렸다. 그래서 readiness를 열기 전에 추천 경로를 160회 미리 태운다(<code>WarmUp</code>). 첫 요청 321ms → 8ms.</p>
+  <p>Grafana에서 볼 지표: p95/p99 지연, fallback 비율과 사유, model-server 에러율, 캐시 적중률, 서킷 상태.</p></div>
+  <div class="plate"><pre class="mermaid">
+flowchart TB
+    REQ[상점 화면] --> SH{recommend-api 응답?}
+    SH -- "타임아웃 · 거부 · 5xx" --> BFF["2차 fallback: 게임 서버 기본 진열"]
+    SH -- 응답 --> CB{DB 서킷 열림?}
+    CB -- 열림 --> POP["1차 fallback: 인기 목록"]
+    CB -- 닫힘 --> CAND[후보 조회]
+    CAND --> RR{model-server 100ms 안에 응답?}
+    RR -- 아니오 --> BATCH[배치 순서 그대로]
+    RR -- 예 --> RER[재랭킹 순서]
+    BATCH --> OUT[200 응답]
+    RER --> OUT
+    POP --> OUT
+  </pre></div>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+  <div><h2><em>06</em>모델 교체는 포인터 하나로</h2><p>새 버전을 옆에 다 써 두고, 품질 게이트를 통과하면 <code>active_model_version</code>만 바꾼다. recommend-api와 model-server는 각자 5초마다 확인해서 재시작 없이 따라온다.</p>
+  <p class="why">롤백은 포인터를 이전 버전으로 되돌리는 것으로 끝난다. admin-console의 <code>POST /api/models/rollback</code>. 확인과 전환을 한 트랜잭션에서 포인터 행을 잠그고(<code>FOR UPDATE</code>) 한다.</p>
+  <p class="why"><b>파일을 먼저 올리는 이유</b>: recommend-api가 새 버전으로 바뀌면 곧바로 model-server에 그 버전을 요청한다. 그때 파일이 없으면 재랭킹이 버전 불일치가 된다. 그래서 파일 승격 → DB 포인터 전환 → CURRENT 갱신 순서다.</p>
+  <p class="why"><b>상품 목록을 먼저 바꾸는 이유</b>: 새 버전에 신상품이 있는데 카탈로그가 아직 옛것이면 후보가 전부 "모르는 상품"으로 걸러져 빈 추천이 나간다. 그래서 카탈로그를 먼저 갱신하고, 실패하면 전환하지 않는다.</p></div>
+  <div class="plate"><pre class="mermaid">
+sequenceDiagram
+    participant P as pipeline
+    participant D as 서빙 DB
+    participant F as data/models
+    participant A as recommend-api
+    participant M as model-server
+    Note over D: active = v1
+    P->>D: v2 STAGED 적재 (v1 그대로)
+    P->>P: 품질 게이트
+    alt 통과
+        P->>F: ① v2 파일 승격
+        P->>D: ② active = v2 (previous = v1)
+        P->>F: ③ CURRENT 갱신
+        A->>D: 폴링 → v2 감지
+        A->>A: 카탈로그 먼저 갱신 → 전환 → 캐시 비움
+        M->>F: 감시 → v2 벡터 로드
+    else 게이트 실패 · 적재 중 예외
+        P->>D: v2 FAILED, 행 삭제
+    end
+  </pre></div>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+  <div><h2><em>07</em>A/B 테스트와 피드백 루프</h2><p>오프라인 지표는 과거를 얼마나 잘 맞히나, 온라인 A/B는 실제 행동을 바꾸나를 본다. sample-shop의 트래픽 시뮬레이터로 실험군별 CTR을 직접 비교해 볼 수 있다.</p>
+  <p class="why"><b>salt를 섞는 이유</b>: 실험 이름 없이 userId만 해시하면 모든 실험에서 같은 유저들이 늘 같은 쪽에 몰린다. 진행 중 비율 변경을 막는 이유: 버킷 경계가 움직이면 유저가 군을 옮겨 비교가 깨진다.</p></div>
+  <div class="plate"><pre class="mermaid">
+flowchart LR
+    U[유저] --> H["MD5(salt:userId) → 0~99"]
+    H -- "control 0~49" --> A["인기도 · 재랭킹 없음"]
+    H -- "treatment 50~99" --> B["Item CF + 재랭킹"]
+    A --> EV["이벤트&lt;br/&gt;group · version · position · source"]
+    B --> EV
+    EV --> AB["sample-shop A/B 화면&lt;br/&gt;CTR · CVR"]
+    EV --> WH[웨어하우스] --> NEXT[다음 학습]
+  </pre></div>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+  <div><h2><em>08</em>협업 필터링과 행렬분해</h2><p><b>Item CF</b>는 "이 상품을 산 사람들이 함께 산 상품". <b>BPR</b>은 유저와 상품을 벡터로 만들어 산 것이 안 산 것보다 위에 오도록 학습한다. 이 벡터를 model-server가 재랭킹에 쓴다.</p>
+  <p class="why"><b>약점은 cold start</b>: 이력이 없는 새 유저와 새 상품에는 추천이 안 나온다. 그래서 인기도 fallback이 늘 함께 있다.</p></div>
+  <div class="plate"><pre class="mermaid">
+flowchart LR
+    subgraph hist["구매 이력"]
+        U1["유저1: 검A, 코스튬X"]
+        U2["유저2: 검A, 코스튬X, 물약"]
+        U3["유저3: 검A, 물약"]
+    end
+    hist --> SIM["코사인 유사도 (ItemCfModel)&lt;br/&gt;검A ↔ 코스튬X 높음"]
+    SIM --> REC["유저4가 검A를 샀다면 → 코스튬X"]
+  </pre></div>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+  <div><h2><em>09</em>실제로 돌려 본 결과</h2><p>데이터를 지우고 처음부터 돌렸다. 파이프라인 → 서버 5개 → 시뮬레이터(가상 유저 400명, 1,200세션, 그중 15%는 신규 유저) → 파이프라인 재실행. 2026-11-30 실행.</p>
+  <ul><li>운영 콘솔에서 만든 캠페인(218번 2위 고정, 98번 제외)이 재시작 없이 6초 안에 상점 화면에 반영</li><li>시뮬레이터 이벤트 13,158건 전부 웨어하우스 도착, 유실 0</li><li>재실행 후 5초 만에 새 모델 버전으로 전환, 클릭·구매한 신규 유저 60명이 개인화 추천을 받기 시작</li></ul>
+  <p class="why"><b>주의</b>: 시뮬레이터는 "선호 카테고리면 4배 더 클릭"하도록 만들어서 개인화가 이기는 게 당연하다. 실제 서비스의 효과 크기가 아니라, 측정이 끝까지 이어지는지 보는 용도다.</p></div>
+  <div>
+    <div class="plate viz">
+      <h3 class="vt">A/B: 개인화(treatment)가 CTR 8.73%로 인기도(control) 6.59%보다 높았다</h3>
+      <div class="vleg"><span style="--c:var(--s1)">treatment · Item CF + 재랭킹</span><span style="--c:var(--s2)">control · 인기도</span></div>
+      <div class="vgrid">
+        <div><p class="vsub">CTR (클릭 / 노출)</p><div class="bars" data-max="10">
+          <div class="bar" title="treatment CTR 8.73% (클릭 508 / 노출 5,820)"><span class="bl">treatment</span><span class="bt"><i style="--w:87.3%;--c:var(--s1)"></i></span><span class="bv">8.73%</span></div>
+          <div class="bar" title="control CTR 6.59% (클릭 407 / 노출 6,180)"><span class="bl">control</span><span class="bt"><i style="--w:65.9%;--c:var(--s2)"></i></span><span class="bv">6.59%</span></div>
+        </div></div>
+        <div><p class="vsub">CVR (구매 / 클릭)</p><div class="bars">
+          <div class="bar" title="treatment CVR 28.7% (구매 146 / 클릭 508)"><span class="bl">treatment</span><span class="bt"><i style="--w:95.7%;--c:var(--s1)"></i></span><span class="bv">28.7%</span></div>
+          <div class="bar" title="control CVR 23.8% (구매 97 / 클릭 407)"><span class="bl">control</span><span class="bt"><i style="--w:79.3%;--c:var(--s2)"></i></span><span class="bv">23.8%</span></div>
+        </div></div>
+      </div>
+      <p class="vnote">CTR 상승 +32.5%, z = 4.42. 웨어하우스 SQL로 다시 집계해도 sample-shop 화면과 정확히 같았다.</p>
+    </div>
+    <div class="plate viz">
+      <h3 class="vt">위치 편향: 같은 추천이라도 위에 있을수록 더 눌린다</h3>
+      <p class="vsub">노출 위치별 CTR</p>
+      <div class="bars">
+        <div class="bar" title="1위 CTR 11.58%"><span class="bl">1위</span><span class="bt"><i style="--w:96.5%;--c:var(--s1)"></i></span><span class="bv">11.58%</span></div>
+        <div class="bar" title="2위 CTR 10.83%"><span class="bl">2위</span><span class="bt"><i style="--w:90.3%;--c:var(--s1)"></i></span><span class="bv">10.83%</span></div>
+        <div class="bar" title="3위 CTR 9.25%"><span class="bl">3위</span><span class="bt"><i style="--w:77.1%;--c:var(--s1)"></i></span><span class="bv">9.25%</span></div>
+        <div class="bar" title="4위 CTR 8.92%"><span class="bl">4위</span><span class="bt"><i style="--w:74.3%;--c:var(--s1)"></i></span><span class="bv">8.92%</span></div>
+        <div class="bar" title="5위 CTR 6.08%"><span class="bl">5위</span><span class="bt"><i style="--w:50.7%;--c:var(--s1)"></i></span><span class="bv">6.08%</span></div>
+      </div>
+      <p class="vnote">position을 이벤트에 싣는 이유가 이것이다. 클릭이 "좋아서"인지 "위에 있어서"인지 나눠 봐야 한다.</p>
+    </div>
+    <div class="scroll" style="margin-top:16px"><table>
+      <thead><tr><th>오프라인 NDCG@10</th><th>첫 실행</th><th>피드백 후 재실행</th></tr></thead>
+      <tbody>
+        <tr><td>인기도</td><td>0.096</td><td>0.139</td></tr>
+        <tr><td>Item CF</td><td>0.195</td><td>-</td></tr>
+        <tr><td>BPR</td><td>0.216</td><td>0.233</td></tr>
+      </tbody></table></div>
+    <p class="why" style="margin-top:12px"><b>노출 편향</b>: 재실행 후 인기도 점수가 크게 올랐다. test 기간 클릭이 "우리가 보여준 추천" 위에서 일어났기 때문이다. 보여준 것만 클릭될 수 있으니, 노출된 알고리즘이 평가에서 유리해진다. 실무에서는 추천 노출 로그를 평가에서 분리하거나 IPS로 보정한다.</p>
+  </div>
+</div></section>
+
+<footer class="band sec"><div class="wrap" style="display:block">
+  같은 내용의 Markdown 판: <code>docs/ARCHITECTURE.md</code>. 개념 설명은 <code>docs/LEARNING.md</code>, 실행 방법은 <code>README.md</code>.
+</div></footer>

@@ -1,0 +1,7 @@
+# 실제 MySQL 에 적재할 때: ./gradlew :pipeline:bootRun --args='all --spring.profiles.active=mysql'
+# (docker compose up -d 로 루트의 docker-compose.yml MySQL 을 먼저 띄운다)
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/recsys?rewriteBatchedStatements=true&serverTimezone=Asia/Seoul
+    username: recsys
+    password: recsys

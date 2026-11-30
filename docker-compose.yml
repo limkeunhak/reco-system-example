@@ -1,0 +1,107 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# 로컬 인프라 (이 WSL 환경에는 Docker 가 없어 실행 검증은 하지 못했다. 파일과 실행 방법만 제공)
+#
+#   docker compose up -d mysql redis                 # 서빙 DB + Redis
+#   docker compose --profile monitoring up -d        # + Prometheus(9090), Grafana(3000, admin/admin)
+#   docker compose --profile airflow up -d           # + Airflow(8088, admin/admin) + 메타DB PostgreSQL
+#   docker compose --profile model-server up -d      # + model-server 컨테이너(8090)
+#
+# Java 앱(recommend-api, admin-console)은 호스트에서 mysql 프로필로 실행한다:
+#   ./gradlew :admin-console:bootRun --args='--spring.profiles.active=mysql'
+#   ./gradlew :recommend-api:bootRun --args='--spring.profiles.active=mysql'
+# ─────────────────────────────────────────────────────────────────────────────
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: recsys-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: recsys
+      MYSQL_USER: recsys
+      MYSQL_PASSWORD: recsys
+      TZ: Asia/Seoul
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports: ["3306:3306"]
+    volumes: [recsys-mysql:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      retries: 20
+
+  # 실시간 피처 / L2 캐시 / 노출 빈도. 메모리 상한 + LRU 퇴출: 캐시 용도라 가득 차면 오래된 키부터 버린다
+  redis:
+    image: redis:7.4
+    container_name: recsys-redis
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+
+  model-server:
+    profiles: ["model-server"]
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+    working_dir: /app/model-server
+    command: ["uv", "run", "--frozen", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8090"]
+    environment:
+      MODELS_DIR: /app/data/models
+    volumes:
+      - ./model-server:/app/model-server
+      - ./data/models:/app/data/models:ro
+    ports: ["8090:8090"]
+
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v2.55.1
+    volumes: [./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    extra_hosts: ["host.docker.internal:host-gateway"]   # 호스트에서 도는 앱을 긁어 온다
+    ports: ["9090:9090"]
+
+  grafana:
+    profiles: ["monitoring"]
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+
+  # Airflow 메타데이터 DB (DAG 실행 이력, 태스크 상태). 서빙 DB 와는 별개다
+  postgres:
+    profiles: ["airflow"]
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes: [recsys-airflow-db:/var/lib/postgresql/data]
+
+  # 학습용 단일 컨테이너(standalone = webserver + scheduler). 운영에선 scheduler/worker 를 나누고 CeleryExecutor/K8sExecutor 를 쓴다
+  airflow:
+    profiles: ["airflow"]
+    build: ./airflow                      # apache/airflow + JRE 21 (pipeline.jar 실행용)
+    command: ["standalone"]
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Seoul
+      # 관리자 계정은 이미지 entrypoint 가 만든다. 공식 문서(docker-stack/entrypoint): "_AIRFLOW_WWW_USER_CREATE 를 비어 있지 않은 값으로
+      # 설정해야" 사용자를 만들고, 비밀번호는 _AIRFLOW_WWW_USER_PASSWORD 로 준다. 예전 설정은 CREATE 가 없어 USERNAME/PASSWORD 가 무시됐다.
+      # _AIRFLOW_DB_MIGRATE: 사용자 생성 전에 메타 DB 스키마를 만든다.
+      # (Docker 가 없어 실행 검증은 못 했다. 로그인이 안 되면 `docker compose logs airflow` 에서 standalone 이 출력한 계정을 확인)
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: admin
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - .:/opt/recsys                     # pipeline.jar 와 data/ 를 DAG 가 사용
+    ports: ["8088:8080"]
+    depends_on: [postgres, mysql]
+
+volumes:
+  recsys-mysql:
+  recsys-airflow-db:

@@ -1,0 +1,10 @@
+.gradle/
+build/
+data/
+*.log
+.idea/
+*.iml
+# model-server (Python)
+model-server/.venv/
+__pycache__/
+.pytest_cache/

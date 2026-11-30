@@ -1,0 +1,60 @@
+# ─────────────────────────────────────────────────────────────
+# pipeline 기본 설정 (기본 프로필 = 로컬 H2 + DuckDB)
+# 모든 경로는 "프로젝트 루트" 기준이다 (bootRun workingDir = 루트).
+# 실행 시 --pipeline.xxx=값 으로 덮어쓸 수 있다.
+#   예) ./gradlew :pipeline:bootRun --args='publish --pipeline.publish.min-ndcg=0.9'
+# ─────────────────────────────────────────────────────────────
+spring:
+  main:
+    web-application-type: none   # 웹 서버 없이 CLI 배치 앱으로만 동작
+    banner-mode: off
+  datasource:
+    # 서빙 DB (MySQL 대체). AUTO_SERVER=TRUE: API 서버가 같은 파일을 열고 있어도
+    # 파이프라인이 동시에 접속해 새 모델 버전을 적재할 수 있게 한다(핫스왑 실습용).
+    url: jdbc:h2:file:./data/serving/recsys;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE
+    username: sa
+    password: ""
+
+pipeline:
+  data-dir: data
+  # 데이터 웨어하우스 (Snowflake 대체). 파일 하나짜리 DuckDB.
+  warehouse-url: jdbc:duckdb:data/warehouse/warehouse.duckdb
+  generate:
+    users: 2000
+    items: 300
+    days: 90
+    seed: 42
+    end-date: ""        # 비우면 오늘. 고정하려면 2026-11-30 처럼 지정
+  transform:
+    test-days: 14       # 마지막 14일 = 평가(test) 기간. 그 이전 = 학습(train) 기간
+    click-weight: 1.0   # implicit feedback 가중치: 클릭 1점
+    purchase-weight: 5.0 #                          구매 5점
+    decay-days: 30      # 시간 감쇠: 30일 지나면 가중치가 1/e 로 줄어든다
+    popularity-window-days: 30
+    popularity-decay-days: 7  # 인기도 시간 감쇠 (짧을수록 "요즘" 인기에 민감)
+    as-of: ""           # 배치 기준 시각. 비우면 실행 시각. 재현하려면 예) 2026-11-30T00:00:00
+  train:
+    top-n: 50           # 유저별로 서빙 DB 에 저장할 후보 개수 (API 는 이 중에서 필터 후 10개)
+    similar-n: 20       # 상품별 연관 상품 개수
+    popular-n: 100
+    cf-shrinkage: 10.0  # 공동 상호작용이 적은 쌍의 유사도를 깎는 계수
+    mf:
+      factors: 32
+      epochs: 30
+      learning-rate: 0.05
+      regularization: 0.01
+      seed: 7
+  evaluate:
+    k: 10
+  publish:
+    gate-algorithm: item_cf     # 이 알고리즘의 오프라인 지표로 배포 여부를 판단
+    min-ndcg: 0.02              # NDCG@K 최소 기준 (이보다 낮으면 배포 거부)
+    require-beat-baseline: true # 인기도 베이스라인보다 나빠지면 배포 거부
+    min-popular-items: 50
+    min-user-coverage: 0.9      # 학습 대상 유저 중 후보가 적재된 비율 하한
+    keep-versions: 3            # 서빙 DB 에 남겨둘 과거 버전 수 (롤백 대비)
+    batch-size: 2000
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%logger{0}] %msg%n"

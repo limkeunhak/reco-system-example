@@ -1,0 +1,20 @@
+[project]
+name = "recsys-model-server"
+version = "0.1.0"
+description = "실시간 재랭킹 모델 서버 (학습용 추천 시스템 샘플)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi==0.115.12",
+    "uvicorn==0.34.2",
+    "prometheus-client==0.21.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==8.3.5",
+    "httpx==0.28.1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

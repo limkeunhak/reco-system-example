@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.recsys.admin.campaign.CampaignQueryMapper">
+
+    <!-- 상태는 저장하지 않고 "지금 시각" 으로 계산한다. 검색 조건과 SELECT 가 같은 식을 쓰도록 한 곳에 둔다 -->
+    <sql id="statusExpr">
+        CASE WHEN c.enabled = FALSE THEN 'DISABLED'
+             WHEN #{q.now} &lt; c.start_at THEN 'SCHEDULED'
+             WHEN #{q.now} &lt; c.end_at THEN 'ACTIVE'
+             ELSE 'ENDED' END
+    </sql>
+
+    <sql id="where">
+        <where>
+            <if test="q.slotId != null and q.slotId != ''">AND c.slot_id = #{q.slotId}</if>
+            <if test="q.keyword != null and q.keyword != ''">AND c.name LIKE CONCAT('%', #{q.keyword}, '%')</if>
+            <if test="q.itemId != null">
+                AND EXISTS (SELECT 1 FROM campaign_item ci WHERE ci.campaign_id = c.campaign_id AND ci.item_id = #{q.itemId})
+            </if>
+            <if test="q.status != null and q.status != ''">AND <include refid="statusExpr"/> = #{q.status}</if>
+        </where>
+    </sql>
+
+    <select id="search" resultType="com.example.recsys.admin.campaign.CampaignSummaryRow">
+        SELECT c.campaign_id, c.name, c.slot_id, c.start_at, c.end_at, c.enabled, c.priority,
+               <include refid="statusExpr"/> AS status,
+               COALESCE(SUM(CASE WHEN ci.action = 'PIN' THEN 1 ELSE 0 END), 0)   AS pin_count,
+               COALESCE(SUM(CASE WHEN ci.action = 'BOOST' THEN 1 ELSE 0 END), 0) AS boost_count,
+               COALESCE(SUM(CASE WHEN ci.action = 'BLOCK' THEN 1 ELSE 0 END), 0) AS block_count,
+               c.updated_at, c.updated_by
+        FROM campaign c
+        LEFT JOIN campaign_item ci ON ci.campaign_id = c.campaign_id
+        <include refid="where"/>
+        GROUP BY c.campaign_id, c.name, c.slot_id, c.start_at, c.end_at, c.enabled, c.priority, c.updated_at, c.updated_by
+        ORDER BY c.campaign_id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM campaign c <include refid="where"/>
+    </select>
+
+    <select id="existingItemIds" resultType="long">
+        SELECT item_id FROM item WHERE item_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+</mapper>

@@ -1,0 +1,153 @@
+# ─────────────────────────────────────────────────────────────
+# recommend-api 기본 설정 (로컬: H2 파일 DB 를 pipeline 과 공유)
+# ─────────────────────────────────────────────────────────────
+server:
+  port: 8080
+  shutdown: graceful          # 종료 시 처리 중 요청은 끝내고 내려간다 (배포 중 에러 방지)
+
+spring:
+  application:
+    name: recommend-api
+  datasource:
+    url: jdbc:h2:file:./data/serving/recsys;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE
+    username: sa
+    password: ""
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 1000   # 커넥션을 1초 안에 못 얻으면 실패 → 서킷브레이커/fallback 으로 넘어간다
+      validation-timeout: 500
+  jdbc:
+    template:
+      query-timeout: 1s          # 쿼리 하나가 1초 넘으면 취소. 느린 DB 가 스레드를 다 잡아먹는 것을 막는다
+  sql:
+    init:
+      mode: always               # 시작 시 CREATE TABLE IF NOT EXISTS 실행 (파이프라인 실행 전에도 기동 가능)
+      schema-locations: classpath:db/serving-schema.sql
+  jackson:
+    default-property-inclusion: non_null
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 200ms          # Redis 명령 하나가 200ms 넘으면 실패 처리 → 기능 생략(fail-open)
+      connect-timeout: 200ms
+
+recsys:
+  model:
+    refresh-interval-ms: 5000    # 활성 모델 버전 폴링 주기 (핫스왑 감지)
+  catalog:
+    refresh-interval-ms: 60000   # 상품 마스터(판매 상태 등) 갱신 주기
+  cache:
+    candidates-max-size: 50000
+    candidates-ttl: 10m
+    owned-ttl: 30s               # 보유 상품: 짧게. 구매 이벤트가 오면 즉시 무효화도 한다
+  max-size: 50
+  warm-up:                       # 기동 시 readiness 전에 추천 경로를 미리 태운다 (첫 요청 지연 방지, ops/WarmUp.java)
+    rounds: 20
+    user-ids: 1,2,3,4,5,6,7,8
+  experiment:
+    name: rec-algo-v1
+    salt: rec-algo-v1            # 실험마다 salt 를 바꿔야 실험 간 그룹이 독립적으로 섞인다
+    groups:
+      - name: control
+        algorithm: popularity
+        bucket-from: 0
+        bucket-to: 49
+      - name: treatment
+        algorithm: item_cf
+        bucket-from: 50
+        bucket-to: 99
+  slots:                         # 노출 지면별 정책
+    shop_main:
+      allowed-categories: []     # 비어 있으면 전체 허용
+      max-per-category: 3        # 한 카테고리가 10개 중 3개를 넘지 않게 (다양성)
+    consumable_shop:
+      allowed-categories: [CONSUMABLE, WEAPON_ENHANCE]
+      max-per-category: 10
+  events:
+    dir: data/raw/api-events     # 수집 이벤트(JSONL). 다음 pipeline ingest 의 입력이 된다
+  chaos:
+    enabled: true                # 장애 주입 실습용 /admin/chaos (운영에선 false)
+  admin-console:                 # 운영 콘솔: 슬롯 설정 / 캠페인(pin, boost, block) / 실험
+    enabled: true
+    base-url: http://localhost:8081
+    refresh-interval-ms: 5000    # 5초마다 GET /internal/serving-config (ETag → 변경 없으면 304)
+    timeout-ms: 1000
+  model-server:                  # 실시간 재랭킹 (Python FastAPI)
+    enabled: true
+    base-url: http://localhost:8090
+    timeout-ms: 100              # 추천 API 전체 지연 예산 안에서 모델 서버에 줄 수 있는 시간
+    max-candidates: 50
+  redis:
+    enabled: true
+    embedded: true               # 로컬: 앱이 내장 Redis(6379)를 띄운다. docker compose 의 Redis 를 쓰려면 false
+    recent-size: 20              # 유저별 최근 행동 보관 개수
+    recent-ttl: 24h
+    l2-ttl: 10m
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      servingDb:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50          # 최근 20건 중 50% 이상 실패하면 OPEN
+        slow-call-duration-threshold: 300ms # 300ms 넘는 호출은 "느림" 으로 집계
+        slow-call-rate-threshold: 80
+        wait-duration-in-open-state: 10s    # OPEN 상태 10초 동안 DB 호출 없이 바로 fallback
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        register-health-indicator: true
+        allow-health-indicator-to-fail: false # 서킷이 열려도 fallback 으로 서비스 중이므로 health 를 DOWN 으로 만들지 않음
+      modelServer:                          # 모델 서버: 10건 중 50% 실패/타임아웃이면 5초간 호출 중단
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 5s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+        register-health-indicator: true
+        allow-health-indicator-to-fail: false
+      redis:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        automatic-transition-from-open-to-half-open-enabled: true
+        register-health-indicator: true
+        allow-health-indicator-to-fail: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus, circuitbreakers
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true            # /actuator/health/liveness, /readiness (쿠버네티스 프로브용)
+      group:
+        readiness:
+          # 활성 모델이 없는 인스턴스는 트래픽을 받지 않는다 (liveness 에는 넣지 않음: 재시작해도 해결되지 않으므로)
+          include: readinessState, recommendationModel
+  health:
+    circuitbreakers:
+      enabled: true
+    redis:
+      enabled: false             # Redis 가 죽어도 추천은 나간다 → health 를 DOWN 으로 만들지 않음 (상태는 /admin/stats 에서)
+  metrics:
+    tags:
+      application: recommend-api
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{requestId:-}] [%logger{0}] %msg%n"
+  file:
+    name: data/logs/recommend-api.log
+  structured:
+    format:
+      file: logstash             # 파일 로그는 JSON 한 줄씩 (ELK/Datadog 등 수집기가 파싱하기 쉽게)

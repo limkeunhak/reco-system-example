@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.recsys.admin.stats.StatsMapper">
+
+    <!-- slot_id 가 NULL 인 캠페인(전체 슬롯 대상)은 모든 슬롯에 집계한다 -->
+    <select id="slotOverview" resultType="com.example.recsys.admin.stats.SlotOverviewRow">
+        SELECT s.slot_id, s.display_name, s.strategy, s.enabled,
+               COUNT(DISTINCT CASE WHEN c.start_at &lt;= #{now} AND #{now} &lt; c.end_at THEN c.campaign_id END) AS active_campaigns,
+               COUNT(DISTINCT CASE WHEN #{now} &lt; c.start_at THEN c.campaign_id END)                        AS scheduled_campaigns,
+               SUM(CASE WHEN c.start_at &lt;= #{now} AND #{now} &lt; c.end_at AND ci.action = 'PIN' THEN 1 ELSE 0 END)   AS active_pins,
+               SUM(CASE WHEN c.start_at &lt;= #{now} AND #{now} &lt; c.end_at AND ci.action = 'BOOST' THEN 1 ELSE 0 END) AS active_boosts,
+               SUM(CASE WHEN c.start_at &lt;= #{now} AND #{now} &lt; c.end_at AND ci.action = 'BLOCK' THEN 1 ELSE 0 END) AS active_blocks
+        FROM rec_slot s
+        LEFT JOIN campaign c ON c.enabled = TRUE AND (c.slot_id = s.slot_id OR c.slot_id IS NULL)
+        LEFT JOIN campaign_item ci ON ci.campaign_id = c.campaign_id
+        GROUP BY s.slot_id, s.display_name, s.strategy, s.enabled
+        ORDER BY s.slot_id
+    </select>
+
+    <select id="auditActivity" resultType="com.example.recsys.admin.stats.AuditActivityRow">
+        SELECT entity_type, action, actor, COUNT(*) AS cnt, MAX(created_at) AS last_at
+        FROM audit_log
+        WHERE created_at &gt;= #{since}
+        GROUP BY entity_type, action, actor
+        ORDER BY cnt DESC, entity_type, action
+    </select>
+</mapper>

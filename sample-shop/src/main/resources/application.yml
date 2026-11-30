@@ -1,0 +1,55 @@
+# ─────────────────────────────────────────────────────────────
+# sample-shop = 게임 서버(BFF) + 웹 상점 화면. recommend-api(8080)를 소비하는 쪽.
+# ─────────────────────────────────────────────────────────────
+server:
+  # 8090 은 model-server(FastAPI) 가 쓴다. 포트 정리: sample-shop 8070 / recommend-api 8080 / admin-console 8081 / model-server 8090
+  port: 8070
+  shutdown: graceful
+
+spring:
+  application:
+    name: sample-shop
+  jackson:
+    default-property-inclusion: non_null
+    deserialization:
+      # recommend-api 2단계에서 응답 필드가 늘어나도 깨지지 않게 (DTO 에도 @JsonIgnoreProperties 를 붙였다)
+      fail-on-unknown-properties: false
+
+shop:
+  recommend-api:
+    base-url: http://localhost:8080
+    connect-timeout: 200ms     # 연결 자체가 안 되면(서버 다운) 빨리 포기
+    read-timeout: 300ms        # 상점 화면 전체 응답 예산 안에서 추천에 줄 수 있는 시간
+  catalog:
+    # 상품 마스터. 기본 = 파이프라인 generate 가 만든 "현재" 상품 목록 (sample-shop 디렉터리에서 실행 기준).
+    # 파일이 바뀌면(파이프라인 재실행) reload-interval 마다 다시 읽는다 → 추천 서버와 상품 목록이 어긋나 이벤트가 400 으로 거절되는 일을 막는다.
+    # 파일이 없으면 classpath:catalog/items.csv (빌드 시점 스냅샷) 로 뜬다.
+    file: ../data/raw/items/items.csv
+    reload-interval: 30s
+  # 게임 서버 기본 진열 (2차 fallback). recommend-api 가 응답하지 않을 때 이 순서로 보여 준다.
+  default-display:
+    shop_main: [1, 2, 3, 4, 6, 10, 18, 13, 9, 17, 15, 21, 23, 16, 7]
+    consumable_shop: [3, 5, 8, 10, 12, 14, 17, 20, 25, 29]
+  display-size: 10
+  events:
+    forward-enabled: true      # recommend-api POST /v1/events 로 전달
+    batch-size: 200            # 한 번에 비우는 최대 건수 (= 배치 API 요청 하나의 크기, recommend-api 상한 500)
+    use-batch-api: true        # POST /v1/events/batch 로 묶어 보낸다. 없는(구버전) 서버면 자동으로 단건 전송으로 바꾼다
+    flush-interval: 1s
+    queue-capacity: 10000      # 넘치면 버린다(화면/게임 동작을 막지 않는 게 우선). 버린 건수는 /api/ops 에 노출
+    include-position: true     # recommend-api EventRequest 의 position/source 로 전달 → 웨어하우스(stg.events.position, rec_source)까지 적재
+    local-log: data/events.jsonl   # sample-shop 자체 이벤트 기록 (A/B 화면용). 빈 값이면 메모리만
+  simulator:
+    # 과거 행동 로그로 가상 유저의 선호 카테고리를 추정한다. 없으면 userId 해시로 정한다.
+    history-dir: ../data/raw/events
+    max-users: 2000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%logger{0}] %msg%n"
