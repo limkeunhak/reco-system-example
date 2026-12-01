@@ -1,0 +1,266 @@
+<title>recommend() 단계별 실행기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: 사내 학습용 코드 해설 도구 (architecture.html과 같은 데이터시트 계열)
+   IDEA 디버거의 스텝 실행 — 시나리오를 고르고 9개 단계를 한 칸씩 넘기며 상품 목록이 변하는 것을 본다
+   PICTURE 9개 역(station)의 레일 + 그 아래 지금 단계의 상품 카드 목록이 실제로 바뀌는 모습
+   COLOUR 흰 바탕, 먹색, 코발트 #1240e0(진행·개인화), 오렌지(인기도 보충), 청록(캠페인), 빨강(제외·오류)
+   TYPE Space Grotesk 600 + Inter / Noto Sans KR
+   LAYOUT 코발트 제목 띠 → 시나리오 → 레일 → [설명 | 상품 목록] 두 칸, 폰에선 세로. 아래에 결과 표와 접힌 '자세히' */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mute:light-dark(#4a5068,#a4abc4);--line:light-dark(#d5dbee,#262c45);--zone:light-dark(#eef2ff,#121a36);--card:light-dark(#ffffff,#141a2e);--blue:light-dark(#1240e0,#7d9bff);--orange:light-dark(#c2410c,#ff9b5c);--teal:light-dark(#0f766e,#4fd1c0);--red:light-dark(#b42318,#ff8a80);--redbg:light-dark(#fdecea,#3a1512);--warnbg:light-dark(#fff4e5,#33240f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(22px,3vw,44px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk","Noto Sans KR",sans-serif;letter-spacing:-.02em;line-height:1.15;margin:0}
+code{font:14px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--zone);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.strip{background:#1240e0;color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 24px);padding-bottom:24px}
+.strip .wrap{display:flex;flex-wrap:wrap;gap:10px 40px;align-items:end;justify-content:space-between}
+.strip h1{font-size:clamp(28px,4vw,42px);font-weight:600}
+.strip p{margin:0;max-width:620px;color:#dfe6ff}
+.strip code{background:rgba(255,255,255,.16);color:#fff}
+.lab{font:600 14px "Space Grotesk","Noto Sans KR",sans-serif;color:var(--mute);margin:0 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.chip{font:500 14px Inter,"Noto Sans KR",sans-serif;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 14px;min-height:40px;cursor:pointer}
+.chip:hover{border-color:var(--blue)}
+.chip[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.chip:focus-visible,.st:focus-visible,.btn:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.rail{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;margin-bottom:18px;position:relative}
+.st{border:1.5px solid var(--line);background:var(--card);border-radius:8px;padding:8px 6px;text-align:left;cursor:pointer;color:var(--ink);font:inherit;min-height:64px}
+.st b{display:block;font:700 15px "Space Grotesk";color:var(--blue)}
+.st span{display:block;font-size:13px;line-height:1.3}
+.st.done{background:var(--zone)}
+.st.cur{border-color:var(--blue);box-shadow:inset 0 0 0 1.5px var(--blue)}
+.st.skip{opacity:.38}
+.st.stop{border-color:var(--red)}
+.st.stop b{color:var(--red)}
+@media(max-width:820px){.rail{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.main{display:grid;gap:20px 32px}
+@media(min-width:900px){.main{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}}
+.panel{border:1px solid var(--line);border-radius:10px;padding:18px;background:var(--card)}
+.ph{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+.ph h2{font-size:22px;font-weight:600}
+.ref{font-size:13px;color:var(--mute)}
+.sents{margin:0;padding-left:20px}
+.sents li{margin-bottom:6px}
+.flags{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.flag{font-size:13px;border-radius:4px;padding:2px 8px;border:1px solid var(--line);background:var(--zone)}
+.flag.bad{background:var(--redbg);border-color:var(--red);color:var(--red)}
+.flag.warn{background:var(--warnbg);border-color:var(--orange);color:var(--orange)}
+.nav{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.btn{font:600 15px Inter,"Noto Sans KR",sans-serif;border:1.5px solid var(--blue);background:var(--card);color:var(--blue);border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer}
+.btn.pri{background:var(--blue);color:#fff}
+.btn:disabled{opacity:.4;cursor:default}
+.items{display:grid;gap:6px}
+.it{display:grid;grid-template-columns:2em minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);border-left:4px solid var(--c);border-radius:6px;padding:8px 10px;background:var(--card)}
+.it .rk{font:700 16px "Space Grotesk";color:var(--mute);text-align:right}
+.it .nm{font-weight:600}
+.it .ct{font-size:13px;color:var(--mute)}
+.it .src{font-size:12.5px;border-radius:4px;padding:2px 7px;background:var(--zone);color:var(--c);font-weight:600;white-space:nowrap}
+.it.out{opacity:.6;border-left-color:var(--red)}
+.it.out .nm{text-decoration:line-through}
+.it.out .src{color:var(--red);background:var(--redbg)}
+.it.new{box-shadow:0 0 0 2px var(--c)}
+.sub{font:600 14px "Space Grotesk","Noto Sans KR";color:var(--mute);margin:14px 0 6px}
+.empty{border:1.5px dashed var(--line);border-radius:8px;padding:18px;color:var(--mute);text-align:center}
+.err{border:1.5px solid var(--red);background:var(--redbg);color:var(--red);border-radius:8px;padding:14px;font-weight:600}
+pre{overflow-x:auto;background:var(--zone);border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,Menlo,monospace;margin:12px 0 0}
+.note{font-size:14px;color:var(--mute);margin:12px 0 0}
+.sec{border-top:1px solid var(--line)}
+.sec h2{font-size:clamp(22px,2.4vw,28px);font-weight:600;margin-bottom:12px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:14px}
+td:first-child{white-space:nowrap}
+details{border:1px solid var(--line);border-radius:10px;padding:4px 16px;margin-top:16px}
+summary{cursor:pointer;font:600 16px "Space Grotesk","Noto Sans KR";padding:10px 0}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0;white-space:normal}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:500}}
+@media(prefers-reduced-motion:no-preference){.it{transition:opacity .2s}}
+</style>
+
+<header class="band strip"><div class="wrap">
+  <h1>recommend() 단계별 실행기</h1>
+  <p><code>RecommendationService.recommend()</code>는 사용자 ID와 슬롯 ID를 받는다. 이 메서드는 추천 상품 목록과 추적 정보를 돌려준다. 시나리오를 고르고 단계를 넘긴다.</p>
+</div></header>
+
+<section class="band"><div class="wrap">
+  <p class="lab">시나리오</p>
+  <div class="chips" id="chips" role="group" aria-label="시나리오"></div>
+  <div class="rail" id="rail" role="tablist" aria-label="단계"></div>
+  <div class="main">
+    <div class="panel" aria-live="polite">
+      <div class="ph"><h2 id="sTitle"></h2><span class="ref" id="sRef"></span></div>
+      <ul class="sents" id="sText"></ul>
+      <div class="flags" id="sFlags"></div>
+      <div class="nav">
+        <button class="btn" id="prev" type="button">이전</button>
+        <button class="btn pri" id="next" type="button">다음 단계</button>
+        <button class="btn" id="reset" type="button">처음부터</button>
+      </div>
+      <p class="note">키보드 ← → 로도 넘긴다.</p>
+    </div>
+    <div class="panel">
+      <div class="ph"><h2>상품 목록</h2><span class="ref" id="lMeta"></span></div>
+      <div id="list"></div>
+    </div>
+  </div>
+  <p class="note">상품 이름·점수와 일부 상품 번호는 화면 설명용 (예시)다. 정상 시나리오의 최종 순서(126, 218, 83, 102, 76)와 캠페인(98 BLOCK, 218 2번 PIN)은 <code>docs/DEV_REPORT.md</code> 5단계 E2E 기록과 같다. 화면에서는 size=5로 줄였다.</p>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+  <h2>조건별 출력</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>조건</th><th>출력</th><th>fallbackReason</th></tr></thead>
+    <tbody>
+      <tr><td data-l="조건">정상</td><td data-l="출력">개인화 상품 N개</td><td data-l="사유">없음</td></tr>
+      <tr><td data-l="조건">control 그룹</td><td data-l="출력">인기 상품. 의도된 알고리즘이다</td><td data-l="사유">없음</td></tr>
+      <tr><td data-l="조건">개인화 후보가 부족함</td><td data-l="출력">개인화 상품 + 인기 상품</td><td data-l="사유"><code>INSUFFICIENT_CANDIDATES</code></td></tr>
+      <tr><td data-l="조건">후보가 없음</td><td data-l="출력">인기 상품만</td><td data-l="사유"><code>NO_CANDIDATES</code></td></tr>
+      <tr><td data-l="조건">서킷브레이커 열림</td><td data-l="출력">인기 상품만</td><td data-l="사유"><code>CIRCUIT_OPEN</code></td></tr>
+      <tr><td data-l="조건">DB 오류</td><td data-l="출력">인기 상품만</td><td data-l="사유"><code>DB_ERROR</code></td></tr>
+      <tr><td data-l="조건">슬롯이 꺼짐</td><td data-l="출력">빈 목록</td><td data-l="사유"><code>SLOT_DISABLED</code></td></tr>
+      <tr><td data-l="조건">활성 모델이 없음</td><td data-l="출력">빈 목록</td><td data-l="사유"><code>NO_ACTIVE_MODEL</code></td></tr>
+      <tr><td data-l="조건">슬롯이 없음</td><td data-l="출력">예외. HTTP 400 <code>UNKNOWN_SLOT</code></td><td data-l="사유">-</td></tr>
+    </tbody></table></div>
+  <p class="note">model-server 실패는 fallback이 아니다. 응답의 <code>rerank.applied=false</code>와 <code>rerank.reason</code>으로 나타난다.</p>
+
+  <details>
+    <summary>자세히: 값과 기본값</summary>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>값</th><th>기본값</th><th>바꾸면</th></tr></thead>
+      <tbody>
+        <tr><td data-l="값">model-server 타임아웃</td><td data-l="기본값">100ms</td><td data-l="바꾸면">늘리면 재랭킹 성공이 늘고, 게임 서버 타임아웃(300ms)에 가까워진다</td></tr>
+        <tr><td data-l="값">후보 캐시 TTL</td><td data-l="기본값">10분</td><td data-l="바꾸면">늘리면 DB 부하가 줄고, 신규 유저의 빈 후보도 오래 남는다</td></tr>
+        <tr><td data-l="값">보유 상품 캐시 TTL</td><td data-l="기본값">30초</td><td data-l="바꾸면">구매 이벤트가 오면 해당 사용자 항목을 바로 지운다</td></tr>
+        <tr><td data-l="값">카테고리당 상한 (shop_main)</td><td data-l="기본값">3</td><td data-l="바꾸면">줄이면 다양성이 늘고, 개인화 상한 해제가 더 자주 일어난다</td></tr>
+        <tr><td data-l="값">최대 size</td><td data-l="기본값">50 (<code>recsys.max-size</code>)</td><td data-l="바꾸면">배치 후보가 사용자당 Top-50이라 더 늘려도 효과가 없다</td></tr>
+        <tr><td data-l="값">설정·모델 갱신 주기</td><td data-l="기본값">5초</td><td data-l="바꾸면">서버마다 반영 시점이 최대 이만큼 다르다</td></tr>
+      </tbody></table></div>
+  </details>
+  <details>
+    <summary>자세히: 파일 지도 (RecommendationService.java)</summary>
+    <div class="scroll"><table>
+      <thead><tr><th>줄</th><th>하는 일</th></tr></thead>
+      <tbody id="map"></tbody></table></div>
+  </details>
+  <p class="note">읽은 것: <code>RecommendationService.java</code> 84~378줄, <code>docs/DEV_REPORT.md</code> 5단계. 못 읽은 것: 없음.</p>
+</div></section>
+
+<script>
+{
+const CAT={COSTUME:'코스튬',PET:'펫',MOUNT:'탈것',CONSUMABLE:'소모품',WEAPON:'무기강화',PACKAGE:'패키지'};
+const IT={126:['눈꽃 코스튬 027','COSTUME'],83:['눈꽃 펫 017','PET'],102:['눈꽃 탈것 013','MOUNT'],76:['눈꽃 코스튬 015','COSTUME'],218:['해적 소모품 036','CONSUMABLE'],98:['상품 98','COSTUME'],140:['상품 140','COSTUME'],57:['상품 57','WEAPON'],61:['상품 61','PACKAGE'],205:['상품 205','PACKAGE'],12:['상품 12','CONSUMABLE'],33:['상품 33','WEAPON'],150:['상품 150','COSTUME'],7:['상품 7','PET']};
+const BATCH=[[126,.91],[98,.88],[102,.84],[83,.80],[140,.77],[76,.74],[57,.70],[61,.66]];
+const RERANKED=[98,126,83,102,76,140,57,61];
+const POP=[205,12,218,33,98,150,7];
+const SIZE=5,CAP=3,PIN_ID=218,PIN_POS=2,BLOCK=[98];
+const STAGES=[['①','준비','139–165'],['②','조기 종료','167–181'],['③','후보','183–220'],['④','재랭킹','222–244'],['⑤','BOOST','246–258'],['⑥','제외 목록','260–283'],['⑦','후처리','285–297'],['⑧','PIN','299–306'],['⑨','마무리','308–329']];
+const MAP=[['139–165','① 설정 스냅샷 1회 읽기, 슬롯 확인, 알고리즘 결정, 모델 스냅샷'],['167–181','② 슬롯 꺼짐·활성 모델 없음이면 빈 목록으로 종료'],['183–220','③ 후보 조회: Caffeine → Redis → DB(서킷브레이커)'],['222–244','④ model-server 재랭킹 (100ms, 실패 시 배치 순서)'],['246–258','⑤ 캠페인 계획 + BOOST (1/순위 × 배수)'],['260–283','⑥ 보유 상품(fail-open), BLOCK, 노출 빈도 제한'],['285–297','⑦ CandidatePostProcessor: 필터 → 다양성 → 보충'],['299–306','⑧ CampaignRules.applyPins: 지정 위치에 고정'],['308–329','⑨ fallback 판정, 응답 조립, finish()로 메트릭·로그'],['332–337','resolveAlgorithm: 고정 전략 슬롯은 slot_strategy로 기록'],['339–347','profile: 조회 실패 시 null (대상 조건 캠페인 미적용)'],['360–378','finish: 지연 메트릭 + recommendation_served 구조화 로그']];
+const SC=[
+ {id:'normal',name:'정상 · treatment',user:1,slot:'shop_main',group:'treatment',algo:'item_cf',cand:'db',rr:'ok',owned:[],of:false},
+ {id:'control',name:'대조군 · control',user:2,slot:'shop_main',group:'control',algo:'popularity',cand:'db',rr:'ok',owned:[],of:false},
+ {id:'new',name:'신규 유저',user:980003,slot:'shop_main',group:'treatment',algo:'item_cf',cand:'empty',rr:'ok',owned:[],of:false},
+ {id:'circuit',name:'DB 서킷 열림',user:1,slot:'shop_main',group:'treatment',algo:'item_cf',cand:'circuit',rr:'ok',owned:[],of:false},
+ {id:'ms',name:'model-server 지연',user:1,slot:'shop_main',group:'treatment',algo:'item_cf',cand:'db',rr:'timeout',owned:[],of:false},
+ {id:'owned',name:'보유 조회 실패',user:1,slot:'shop_main',group:'treatment',algo:'item_cf',cand:'db',rr:'ok',owned:[76],of:true},
+ {id:'off',name:'슬롯 꺼짐',user:1,slot:'consumable_shop',off:true,group:'treatment',algo:'item_cf'},
+ {id:'bad',name:'없는 슬롯',user:1,slot:'shop_mian',bad:true}
+];
+const SRC={item_cf:'var(--blue)',popularity:'var(--orange)',campaign_pin:'var(--teal)'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mk=(id,src,score)=>({id,src,score});
+
+function run(s){
+ const out=[];let stop=-1;
+ if(s.bad){
+  out[0]={t:[`slotId는 ${s.slot}이다.`,'설정 스냅샷에 이 슬롯이 없다.','메서드는 예외를 던진다. 응답은 HTTP 400 UNKNOWN_SLOT이다.','이 경로는 fallback으로 숨기지 않는다. 호출자의 연동 오류를 찾아야 하기 때문이다.'],err:'HTTP 400 UNKNOWN_SLOT: 알 수 없는 slot: shop_mian',flags:[['UNKNOWN_SLOT','bad']]};
+  return {out,stop:0};
+ }
+ const strat=s.slot==='shop_main'?'EXPERIMENT':'고정 전략';
+ out[0]={t:[`설정 스냅샷을 1회 읽는다. 이 요청은 끝까지 이 스냅샷만 쓴다.`,`슬롯은 ${s.slot}이다. 전략은 ${strat}이다.`,`MD5(salt:userId) 버킷으로 그룹을 정한다. 사용자 ${s.user}의 그룹은 ${s.group}이다.`,`알고리즘은 ${s.algo}이다. size는 ${SIZE}이다.`,'활성 모델 스냅샷을 1회 읽는다.'],flags:[['group='+s.group],['algorithm='+s.algo]]};
+ if(s.off){
+  out[1]={t:['슬롯이 꺼져 있다. 운영자가 admin-console에서 껐다.','후보를 읽지 않는다. model-server를 호출하지 않는다.','빈 목록을 돌려준다. 사유는 SLOT_DISABLED이다.','클라이언트는 이 영역을 숨긴다. sample-shop은 기본 진열로 채우지 않는다.'],list:[],final:true,reason:'SLOT_DISABLED',flags:[['SLOT_DISABLED','bad']]};
+  return {out,stop:1};
+ }
+ out[1]={t:['슬롯이 켜져 있다.','활성 모델이 있다.','다음 단계로 간다.'],flags:[['조기 종료 없음']]};
+ let list=[],reason=null;
+ if(s.algo==='popularity'){list=POP.map(id=>mk(id,'popularity'));out[2]={t:['알고리즘이 popularity이다.','메모리의 인기 목록을 쓴다. DB를 읽지 않는다.','이것은 의도된 알고리즘이다. fallback이 아니다.'],flags:[['source=popularity']]};}
+ else if(s.cand==='db'){list=BATCH.map(([id,sc])=>mk(id,'item_cf',sc));out[2]={t:['배치가 미리 계산한 후보를 읽는다.','읽는 순서는 L1 Caffeine, L2 Redis, DB이다.','캐시 키에 모델 버전이 있다. 버전이 바뀌면 키도 바뀐다.','후보는 점수 내림차순이다.'],flags:[['source=item_cf']]};}
+ else if(s.cand==='empty'){reason='NO_CANDIDATES';out[2]={t:['배치 후보를 읽는다.','이 사용자는 학습 이력이 없다. 후보가 비어 있다.','사유를 NO_CANDIDATES로 정한다.','여기서 종료하지 않는다. ⑦에서 인기 상품으로 채운다.'],flags:[['NO_CANDIDATES','warn']]};}
+ else {reason='CIRCUIT_OPEN';out[2]={t:['캐시에 후보가 없다. DB를 호출해야 한다.','서킷브레이커가 열려 있다. DB를 호출하지 않는다.','사유를 CIRCUIT_OPEN으로 정한다.','여기서 종료하지 않는다. ⑦에서 메모리의 인기 목록으로 채운다.'],flags:[['CIRCUIT_OPEN','bad']]};}
+ out[2].list=list.slice();
+ let rr={applied:false,reason:null};
+ if(s.algo==='popularity'){rr.reason='CONTROL_GROUP';out[3]={t:['그룹이 control이다. 재랭킹하지 않는다.','대조군에 개인화가 섞이면 실험 비교가 의미 없다.','순서는 그대로다.'],flags:[['rerank.reason=CONTROL_GROUP']]};}
+ else if(!list.length){rr.reason='NOT_RUN';out[3]={t:['후보가 비어 있다.','순서를 바꿀 대상이 없다.'],flags:[['재랭킹 대상 없음']]};}
+ else if(s.rr==='ok'){const o=RERANKED.map(id=>list.find(x=>x.id===id));list=o;rr={applied:true,reason:null};out[3]={t:['Redis에서 최근 클릭·구매 상품을 읽는다.','model-server에 후보와 최근 행동을 보낸다. 제한 시간은 100ms이다.','model-server가 순서를 바꾼다. 새 상품은 더하지 않는다.','98이 1번으로 올라간다.'],flags:[['rerank.applied=true']]};}
+ else {rr.reason='TIMEOUT';out[3]={t:['model-server에 요청을 보낸다.','100ms 안에 응답이 없다.','배치 순서를 그대로 쓴다.','rerank.applied=false, reason=TIMEOUT이다. 이것은 fallback이 아니다.'],flags:[['rerank.reason=TIMEOUT','warn']]};}
+ out[3].list=list.slice();
+ out[4]={t:['캠페인 계획을 만든다. 조건은 현재 시각, 슬롯, 사용자 프로필이다.','캠페인 1이 적용된다. 내용은 98 BLOCK, 218 2번 PIN이다.','이 캠페인에는 BOOST가 없다. 순서는 그대로다.','BOOST가 있으면 점수를 (1/순위) × 배수로 다시 매긴다.'],list:list.slice(),flags:[['matchedCampaigns=[1]']]};
+ const owned=s.of?[]:s.owned;
+ const t6=['제외 목록을 만든다.','캠페인 BLOCK: 98.'];
+ const f6=[['exclude=[98]']];
+ if(s.of){t6.push('보유 상품 조회가 실패한다.','보유 필터 없이 계속한다(fail-open).','사용자는 76(1회성 코스튬)을 이미 샀다. 76은 제외되지 않는다.','응답은 HTTP 200이다. 메트릭 recsys_fail_open_total{dependency="owned_items"}가 1 늘어난다.');f6.push(['fail-open: owned_items','warn']);}
+ else t6.push('보유 상품을 읽는다. 캐시 TTL은 30초이다.',`보유 상품: ${owned.length?owned.join(', '):'없음'}.`,'shop_main에는 노출 빈도 제한이 없다.');
+ out[5]={t:t6,list:list.slice(),flags:f6};
+ const ex=new Set([...BLOCK,...owned]);
+ const removed=[];
+ const prim=list.filter(x=>{if(ex.has(x.id)){removed.push([x,BLOCK.includes(x.id)?'BLOCK':'보유']);return false}return true});
+ const fb=POP.filter(id=>!ex.has(id)).map(id=>mk(id,'popularity'));
+ const chosen=[],ids=new Set(),per={};
+ const take=(arr,cap)=>{for(const x of arr){if(chosen.length>=SIZE)return;if(ids.has(x.id))continue;const c=IT[x.id][1];if((per[c]||0)>=cap)continue;chosen.push(x);ids.add(x.id);per[c]=(per[c]||0)+1}};
+ take(prim,CAP);take(prim,99);take(fb,CAP);take(fb,99);
+ const nPop=chosen.filter(x=>x.src==='popularity').length;
+ const t7=['필터: 판매중지, 보유, 허용 카테고리 밖, 제외 목록을 뺀다.',`카테고리당 상한은 ${CAP}이다.`,'순서: 개인화(상한) → 개인화(상한 해제) → 인기(상한) → 인기(상한 해제).'];
+ if(s.algo!=='popularity'&&nPop)t7.push(`개인화 후보가 없다. 인기 상품 ${nPop}개로 채운다.`);else t7.push(`${SIZE}개를 고른다.`);
+ out[6]={t:t7,list:chosen.slice(),removed,flags:[[`인기 보충 ${s.algo==='popularity'?0:nPop}개`]]};
+ let fin=chosen.filter(x=>x.id!==PIN_ID);
+ fin.splice(PIN_POS-1,0,mk(PIN_ID,'campaign_pin'));
+ const cut=fin.slice(SIZE);fin=fin.slice(0,SIZE);
+ out[7]={t:['218을 2번 위치에 넣는다.','218이 목록에 이미 있으면 원래 자리에서 뺀다.','넣은 뒤 size로 자른다.',cut.length?`${cut.map(x=>x.id).join(', ')}이 밀려난다.`:'밀려난 상품은 없다.','PIN을 마지막에 하는 이유: 앞에서 하면 다양성 단계가 위치를 바꾼다.'],list:fin.slice(),cut,pinned:PIN_ID,flags:[['source=campaign_pin']]};
+ if(!reason&&s.algo!=='popularity'&&fin.some(x=>x.src==='popularity'))reason='INSUFFICIENT_CANDIDATES';
+ const res={requestId:'(예시) 3f9c…',userId:s.user,slot:s.slot,modelVersion:'v20261130-150919',experiment:{group:s.group,algorithm:s.algo},fallback:!!reason,fallbackReason:reason,items:fin.map(x=>({itemId:x.id,source:x.src})),rerank:rr,matchedCampaigns:[1]};
+ out[8]={t:['최종 목록으로 fallback을 판정한다.',reason?`사유는 ${reason}이다.`:'fallback이 아니다.','응답에 추적 정보를 넣는다: requestId, modelVersion, experiment, items[].source, rerank.','finish()가 지연 메트릭과 recommendation_served 로그를 기록한다.','클라이언트는 이벤트에 이 값을 같이 보낸다.'],list:fin.slice(),res,final:true,flags:[[reason?`fallbackReason=${reason}`:'fallback=false',reason?'warn':'']]};
+ return {out,stop:8};
+}
+
+let cur=SC[0],step=0,R=run(cur);
+const $=id=>document.getElementById(id);
+function card(x,i,cls,tag){const [nm,c]=IT[x.id];const col=SRC[x.src]||'var(--mute)';return `<div class="it ${cls||''}" style="--c:${col}"><span class="rk">${i}</span><span><span class="nm">${esc(x.id)} · ${esc(nm)}</span><br><span class="ct">${esc(CAT[c])}${x.score?` · 점수 ${x.score.toFixed(2)}`:''}</span></span><span class="src">${esc(tag||x.src)}</span></div>`}
+function render(){
+ $('chips').innerHTML=SC.map(s=>`<button class="chip" type="button" data-id="${s.id}" aria-pressed="${s===cur}">${esc(s.name)}</button>`).join('');
+ $('rail').innerHTML=STAGES.map((g,i)=>{let c='st';if(i<step)c+=' done';if(i===step)c+=' cur';if(i>R.stop)c+=' skip';if(i===R.stop&&R.stop<8)c+=' stop';return `<button class="${c}" type="button" role="tab" aria-selected="${i===step}" data-i="${i}" ${i>R.stop?'disabled':''}><b>${g[0]}</b><span>${esc(g[1])}</span></button>`}).join('');
+ const o=R.out[step]||{t:[]};const g=STAGES[step];
+ $('sTitle').textContent=`${g[0]} ${g[1]}`;$('sRef').textContent=`RecommendationService.java:${g[2]}`;
+ $('sText').innerHTML=o.t.map(x=>`<li>${esc(x)}</li>`).join('');
+ $('sFlags').innerHTML=(o.flags||[]).map(([f,k])=>`<span class="flag ${k||''}">${esc(f)}</span>`).join('');
+ $('prev').disabled=step===0;$('next').disabled=step>=R.stop;
+ $('lMeta').textContent=`사용자 ${cur.user} · ${cur.slot}`;
+ let h='';
+ if(o.err)h=`<div class="err">${esc(o.err)}</div>`;
+ else if(!o.list)h='<div class="empty">아직 상품을 읽지 않았다.</div>';
+ else if(!o.list.length)h=`<div class="empty">빈 목록${o.reason?` · ${esc(o.reason)}`:''}</div>`;
+ else{
+  const ex=step===5?new Set([...BLOCK,...(cur.of?[]:cur.owned)]):null;
+  h='<div class="items">'+o.list.map((x,i)=>{const out=ex&&ex.has(x.id);return card(x,i+1,(out?'out':'')+(o.pinned===x.id?' new':''),out?(BLOCK.includes(x.id)?'BLOCK 예정':'보유 예정'):null)}).join('')+'</div>';
+  if(cur.of&&step===5)h+='<p class="note">76은 원래 보유 필터에서 빠져야 한다. 조회 실패로 남아 있다.</p>';
+  if(o.removed&&o.removed.length)h+='<p class="sub">필터로 제외됨</p><div class="items">'+o.removed.map(([x,w])=>card(x,'–','out',w)).join('')+'</div>';
+  if(o.cut&&o.cut.length)h+='<p class="sub">size 초과로 밀려남</p><div class="items">'+o.cut.map(x=>card(x,'–','out','잘림')).join('')+'</div>';
+ }
+ if(o.res){const pre=document.createElement('pre');pre.textContent=JSON.stringify(o.res,null,2);$('list').innerHTML=h;$('list').appendChild(pre);}
+ else $('list').innerHTML=h;
+}
+function go(i){step=Math.max(0,Math.min(R.stop,i));render()}
+$('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;cur=SC.find(s=>s.id===b.dataset.id);R=run(cur);step=0;render();try{history.replaceState(null,'','#'+cur.id)}catch(_){}} );
+$('rail').addEventListener('click',e=>{const b=e.target.closest('.st');if(b&&!b.disabled)go(+b.dataset.i)});
+$('prev').onclick=()=>go(step-1);$('next').onclick=()=>go(step+1);$('reset').onclick=()=>go(0);
+document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;if(e.key==='ArrowRight')go(step+1);if(e.key==='ArrowLeft')go(step-1)});
+$('map').innerHTML=MAP.map(([l,d])=>`<tr><td><code>${l}</code></td><td>${esc(d)}</td></tr>`).join('');
+const h=(location.hash||'').slice(1);const f=SC.find(s=>s.id===h);if(f){cur=f;R=run(cur)}
+step=cur.id==='normal'?0:0;render();
+}
+</script>
